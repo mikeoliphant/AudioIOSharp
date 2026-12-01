@@ -16,8 +16,9 @@
   <!-- The NuGet package. Version is the release's version too: release.yml tags v<Version>. -->
   <PropertyGroup>
     <PackageId>AudioIOSharp</PackageId>
-    <Version>0.1.0</Version>
+    <Version>0.1.1</Version>
     <Authors>Mike Oliphant</Authors>
+    <Copyright>Copyright © 2026 Mike Oliphant</Copyright>
     <Description>Real-time, allocation-free audio and MIDI I/O for .NET: ASIO, ALSA, JACK.</Description>
     <PackageTags>audio;midi;asio;alsa;jack;realtime</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
@@ -37,6 +38,18 @@
     <None Include="..\CREDITS.md" Pack="true" PackagePath="\" />
   </ItemGroup>
 
+  <!--
+    The license and third-party notices, in licenses/AudioIOSharp/ in the build output of every project that references
+    AudioIOSharp (as content files from the package, or through a project reference), so apps ship them. Also in the
+    package's root.
+  -->
+  <ItemGroup>
+    <None Include="..\LICENSE" Link="licenses\AudioIOSharp\LICENSE" CopyToOutputDirectory="PreserveNewest" Visible="false"
+          Pack="true" PackagePath="\;contentFiles\any\any\licenses\AudioIOSharp\" BuildAction="None" PackageCopyToOutput="true" />
+    <None Include="..\THIRD-PARTY-NOTICES.txt" Link="licenses\AudioIOSharp\THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" Visible="false"
+          Pack="true" PackagePath="\;contentFiles\any\any\licenses\AudioIOSharp\" BuildAction="None" PackageCopyToOutput="true" />
+  </ItemGroup>
+
   <!-- The tests reach the ALSA driver's sample conversions and device names -->
   <ItemGroup>
     <InternalsVisibleTo Include="AudioIOSharp.Tests" />
@@ -45,7 +58,8 @@
   <!-- JACK through JackSharpCore: Windows, Linux (including PipeWire) and macOS. ASIO through NAudio's AsioDevice
        (duplex, one callback per buffer): Windows only at run time. -->
   <ItemGroup>
-    <PackageReference Include="JackSharpCore" Version="1.1.1" />
+    <!-- Content files not private (the default makes them so): JackSharpCore's license reaches AudioIOSharp's users -->
+    <PackageReference Include="JackSharpCore" Version="1.1.2" PrivateAssets="analyzers;build" />
     <PackageReference Include="NAudio.Asio" Version="3.3.0" />
   </ItemGroup>
 
