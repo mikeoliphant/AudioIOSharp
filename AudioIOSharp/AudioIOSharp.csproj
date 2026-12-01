@@ -45,9 +45,9 @@
   -->
   <ItemGroup>
     <None Include="..\LICENSE" Link="licenses\AudioIOSharp\LICENSE" CopyToOutputDirectory="PreserveNewest" Visible="false"
-          Pack="true" PackagePath="\;contentFiles/any/any/licenses/AudioIOSharp/" BuildAction="None" PackageCopyToOutput="true" />
+          Pack="true" PackagePath="/;contentFiles/any/any/licenses/AudioIOSharp/" BuildAction="None" PackageCopyToOutput="true" />
     <None Include="..\THIRD-PARTY-NOTICES.txt" Link="licenses\AudioIOSharp\THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" Visible="false"
-          Pack="true" PackagePath="\;contentFiles/any/any/licenses/AudioIOSharp/" BuildAction="None" PackageCopyToOutput="true" />
+          Pack="true" PackagePath="/;contentFiles/any/any/licenses/AudioIOSharp/" BuildAction="None" PackageCopyToOutput="true" />
   </ItemGroup>
 
   <!-- The tests reach the ALSA driver's sample conversions and device names -->
