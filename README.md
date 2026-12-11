@@ -108,7 +108,7 @@ var panel = new AudioSettingsPanel(engine, myClient, new AudioSettingsPanelOptio
 });
 ```
 
-Call **panel.Refresh()** when you show it, **panel.Tick(seconds)** every frame, **panel.StopTest()** when you hide it, and **panel.AudioStateChanged(engine.State)** on the UI thread after the engine's **StateChanged** (which isn't raised on it), so MIDI inputs that come and go are shown as they do. Device work runs off the UI thread, so the panel stays responsive while an ASIO driver loads.
+For an application that only plays (a game), **ShowInputs = false** leaves out the input channels: none are opened. Call **panel.Refresh()** when you show it, **panel.Tick(seconds)** every frame, **panel.StopTest()** when you hide it, and **panel.AudioStateChanged(engine.State)** on the UI thread after the engine's **StateChanged** (which isn't raised on it), so MIDI inputs that come and go are shown as they do. Device work runs off the UI thread, so the panel stays responsive while an ASIO driver loads.
 
 # Real-time Tips
 

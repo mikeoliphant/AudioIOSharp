@@ -9,6 +9,10 @@ public class AudioSettingsPanelOptions
     /// configurations applied have no MIDI inputs.</summary>
     public bool ShowMidiInputs { get; init; }
 
+    /// <summary>Whether input channels are shown and chosen (they are by default). Without them, for an application
+    /// that only plays (a game), the configurations applied open no inputs, and the test plays its tone only.</summary>
+    public bool ShowInputs { get; init; } = true;
+
     /// <summary>A configuration is now in use (OK or Test applied it): the one to save (<see cref="AudioSettings.Remember"/>).</summary>
     public Action<AudioConfig>? Applied { get; init; }
 
@@ -56,6 +60,7 @@ public class AudioSettingsPanel : VerticalStack
     readonly IAudioClient mainClient;
     readonly AudioSettingsPanelOptions options;
     readonly bool hasMidiInput;
+    readonly bool hasInputs;
 
     readonly DropDown<string> driver = new(), device = new();
     readonly DropDown<int?> rate = new(), buffer = new();
@@ -89,6 +94,7 @@ public class AudioSettingsPanel : VerticalStack
         this.options = options ?? new AudioSettingsPanelOptions();
 
         hasMidiInput = this.options.ShowMidiInputs;
+        hasInputs = this.options.ShowInputs;
 
         // Given more room than it needs (a window made bigger), the channel and MIDI lists grow.
         HorizontalAlignment = EHorizontalAlignment.Stretch;
@@ -108,7 +114,7 @@ public class AudioSettingsPanel : VerticalStack
         inputs.CheckAction = () => inputMeters.SetChannels(inputs.Checked);
         outputs.CheckAction = () => outputMeters.SetChannels(outputs.Checked);
 
-        signal.SetItems([("Tone", AudioTestSignal.Tone), ("Inputs", AudioTestSignal.Inputs)]);
+        signal.SetItems(hasInputs ? [("Tone", AudioTestSignal.Tone), ("Inputs", AudioTestSignal.Inputs)] : [("Tone", AudioTestSignal.Tone)]);
         signal.HorizontalAlignment = EHorizontalAlignment.Left;
         // As wide as the item shown
         signal.SelectAction = () => Layout.Current.UpdateLayout();
@@ -116,7 +122,8 @@ public class AudioSettingsPanel : VerticalStack
         // The device and its channels: the headers and the lists ask for no width, so stretched, each takes half.
         var headers = new HorizontalStack { HorizontalAlignment = EHorizontalAlignment.Stretch, DesiredHeight = HeaderHeight, ChildSpacing = Spacing };
 
-        foreach (string header in new[] { "Inputs", "Outputs" })
+        // Without inputs, the outputs take the whole width.
+        foreach (string header in hasInputs ? new[] { "Inputs", "Outputs" } : new[] { "Outputs" })
         {
             headers.Children.Add(new FittedTextBlock
             {
@@ -144,7 +151,9 @@ public class AudioSettingsPanel : VerticalStack
         };
 
         // Both as high as the longer list
-        channels.Children.Add(new Frame(inputs) { HorizontalAlignment = EHorizontalAlignment.Stretch, VerticalAlignment = EVerticalAlignment.Stretch });
+        if (hasInputs)
+            channels.Children.Add(new Frame(inputs) { HorizontalAlignment = EHorizontalAlignment.Stretch, VerticalAlignment = EVerticalAlignment.Stretch });
+
         channels.Children.Add(new Frame(outputs) { HorizontalAlignment = EHorizontalAlignment.Stretch, VerticalAlignment = EVerticalAlignment.Stretch });
 
         Children.Add(GrowingSection(Row("Driver", driver), Row("Device", device, controlPanel), headers, channels));
@@ -184,9 +193,15 @@ public class AudioSettingsPanel : VerticalStack
         // The test, then the chosen channels' levels in the rest of the row.
         var testRow = new HorizontalStack { HorizontalAlignment = EHorizontalAlignment.Stretch, DesiredHeight = RowHeight, ChildSpacing = Spacing };
         testRow.Children.Add(test);
-        testRow.Children.Add(signal);
-        testRow.Children.Add(Text("In", Layout.Current.Theme.Text));
-        testRow.Children.Add(inputMeters);
+
+        // Without inputs, the tone is the only test: no choice, and no input meters.
+        if (hasInputs)
+        {
+            testRow.Children.Add(signal);
+            testRow.Children.Add(Text("In", Layout.Current.Theme.Text));
+            testRow.Children.Add(inputMeters);
+        }
+
         testRow.Children.Add(Text("Out", Layout.Current.Theme.Text));
         testRow.Children.Add(outputMeters);
 
@@ -518,7 +533,7 @@ public class AudioSettingsPanel : VerticalStack
         info = read;
 
         // A device's defaults: its first input, its first two outputs (as the engine takes a null list).
-        inputs.SetItems(Channels(info?.Inputs), chosenInputs ?? info?.Inputs.Take(1) ?? []);
+        inputs.SetItems(Channels(info?.Inputs), !hasInputs ? [] : chosenInputs ?? info?.Inputs.Take(1) ?? []);
         outputs.SetItems(Channels(info?.Outputs), chosenOutputs ?? info?.Outputs.Take(2) ?? []);
 
         inputMeters.SetChannels(inputs.Checked);
@@ -618,7 +633,8 @@ public class AudioSettingsPanel : VerticalStack
         Driver = driver.Value ?? ClockDriver.Name,
         Device = device.Value,
         // A device without channels (the clock) keeps the defaults rather than saving empty lists.
-        Inputs = info != null && info.Inputs.Count > 0 ? inputs.Checked : null,
+        // Without inputs shown, none: not the device's default (its first).
+        Inputs = !hasInputs ? [] : info != null && info.Inputs.Count > 0 ? inputs.Checked : null,
         Outputs = info != null && info.Outputs.Count > 0 ? outputs.Checked : null,
         SampleRate = rate.Value,
         BufferSize = buffer.Value,
