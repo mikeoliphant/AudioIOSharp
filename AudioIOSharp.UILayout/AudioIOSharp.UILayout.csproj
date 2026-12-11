@@ -24,7 +24,7 @@
   <!-- The NuGet package, released with AudioIOSharp's: the same version (release.yml checks). -->
   <PropertyGroup>
     <PackageId>AudioIOSharp.UILayout</PackageId>
-    <Version>0.1.1</Version>
+    <Version>0.2.0</Version>
     <Authors>Mike Oliphant</Authors>
     <Copyright>Copyright © 2026 Mike Oliphant</Copyright>
     <Description>An audio settings panel for AudioIOSharp in UILayout (MonoGame) applications: devices, channels, MIDI inputs, rate, buffer size and a test.</Description>
