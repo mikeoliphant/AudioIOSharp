@@ -7,6 +7,10 @@ This file covers the third-party NuGet packages AudioIOSharp brings into an app.
 author's own and delivers its own license. AudioIOSharp's package copies this file and LICENSE to
 licenses/AudioIOSharp/ in the build output of every project that references it, so apps ship them.
 
+AudioIOSharp.UILayout (the settings panel) adds UILayout.MonoGame: UILayout is AudioIOSharp's author's own, under the
+Mozilla Public License 2.0 (https://github.com/mikeoliphant/UILayout), and its packages carry their license and the
+notices of what they bring (MonoGame, SDL, OpenAL Soft, NVorbis, Inter, NativeFileDialogNET).
+
 Kept by hand: when a reference is added or a package version changes, update this file.
 
 ===============================================================================

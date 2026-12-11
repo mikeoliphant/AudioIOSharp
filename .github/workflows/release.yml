@@ -1,9 +1,10 @@
-# Makes a release, by hand (Actions > Release > Run workflow): tests the commit, packs the NuGet package, and creates a
-# draft GitHub release on the tag v<version>, with the package (and its symbols) attached and no notes. Write the notes
+# Makes a release, by hand (Actions > Release > Run workflow): tests the commit, packs the NuGet packages, and creates a
+# draft GitHub release on the tag v<version>, with the packages (and their symbols) attached and no notes. Write the notes
 # and publish it on GitHub; the package isn't pushed to nuget.org here.
 #
-# The version is the project's (<Version> in AudioIOSharp.csproj), so a local pack, the package and the release all
-# agree: set it and commit it before running this. The tag input is optional; if given, it must be v<version>. A
+# Two packages, AudioIOSharp and AudioIOSharp.UILayout (the settings panel), at one version: the project's (<Version> in
+# AudioIOSharp.csproj, and the same in AudioIOSharp.UILayout.csproj), so a local pack, the packages and the release all
+# agree: set both and commit them before running this. The tag input is optional; if given, it must be v<version>. A
 # version with a suffix (0.1.0-beta.1) makes a pre-release.
 #
 # The tag is made on the commit the workflow runs on, and pushed only once the package is built, so a failed run leaves
@@ -60,6 +61,11 @@ jobs:
           echo "The project's version '$version' isn't like 0.1.0 (or 0.1.0-beta.1)."; exit 1
         fi
 
+        ui_version=$(dotnet msbuild AudioIOSharp.UILayout/AudioIOSharp.UILayout.csproj -nologo -getProperty:Version | tr -d '[:space:]')
+        if [ "$ui_version" != "$version" ]; then
+          echo "AudioIOSharp.UILayout's version ($ui_version) isn't AudioIOSharp's ($version): set them the same."; exit 1
+        fi
+
         tag="v$version"
         if [ -n "$REQUESTED_TAG" ] && [ "$REQUESTED_TAG" != "$tag" ]; then
           echo "The tag asked for is $REQUESTED_TAG, but the project's version makes it $tag."; exit 1
@@ -107,8 +113,10 @@ jobs:
     - name: Pack
       run: |
         dotnet pack AudioIOSharp/AudioIOSharp.csproj -c Release -o packages -p:ContinuousIntegrationBuild=true
+        dotnet pack AudioIOSharp.UILayout/AudioIOSharp.UILayout.csproj -c Release -o packages -p:ContinuousIntegrationBuild=true
 
-        for f in "AudioIOSharp.$VERSION.nupkg" "AudioIOSharp.$VERSION.snupkg"; do
+        for f in "AudioIOSharp.$VERSION.nupkg" "AudioIOSharp.$VERSION.snupkg" \
+                 "AudioIOSharp.UILayout.$VERSION.nupkg" "AudioIOSharp.UILayout.$VERSION.snupkg"; do
           [ -f "packages/$f" ] || { echo "missing packages/$f"; ls packages; exit 1; }
         done
 
@@ -125,4 +133,5 @@ jobs:
         if [[ "$VERSION" == *-* ]]; then flags+=(--prerelease); fi
 
         gh release create "$TAG" packages/AudioIOSharp."$VERSION".nupkg packages/AudioIOSharp."$VERSION".snupkg \
+          packages/AudioIOSharp.UILayout."$VERSION".nupkg packages/AudioIOSharp.UILayout."$VERSION".snupkg \
           --verify-tag --draft --title "AudioIOSharp $VERSION" --notes "" "${flags[@]}"

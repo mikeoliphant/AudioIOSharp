@@ -12,6 +12,7 @@ macOS Core Audio is not currently supported, but it certainly could be. If you h
 - **No allocations on the audio thread:** each channel is a span, exactly one block long. With JACK, the spans are JACK's own buffers, with nothing copied.
 - **Drivers:** ASIO and WASAPI (Windows), ALSA (Linux), JACK (Windows and Linux, including PipeWire's JACK) and **None**, an internal clock that runs your code in real time without a device.
 - **Robust:** the **AudioEngine** keeps your code running whatever the device does. If the device can't be opened, it runs on the internal clock instead. If the device stops (unplugged, say), it carries on on the clock at the same sample rate. Either way it keeps the device, looks for it (and only it) every couple of seconds, and moves back to it once it's there. A new configuration is checked before the running device closes, and the previous one stays if the new one can't be used.
+- **A settings panel** for UILayout applications, in its own package: see [Settings Panel](#settings-panel).
 - **Switching devices without stopping:** moving to another device or driver carries on with the same code, which is prepared for the new format. A JACK client stays in the graph between runs, so connections made in a patchbay are kept.
 
 # Getting It
@@ -87,9 +88,27 @@ With JACK, the MIDI inputs are other programs' MIDI ports, and messages arrive a
 
 A MIDI input that isn't there (a keyboard unplugged) or that another program has open doesn't stop the audio: the device opens without it, and **AudioState.MidiErrors** says why.
 
-Each driver lists its devices (**Devices**) and what a device offers (**Info**: channels, MIDI inputs, sample rates and buffer sizes), for letting the user choose. **SetConfig** moves to a new configuration. Saving configurations is up to your application: the engine reports the configuration it uses.
+Each driver lists its devices (**Devices**) and what a device offers (**Info**: channels, MIDI inputs, sample rates and buffer sizes), for letting the user choose. **SetConfig** moves to a new configuration, and returns the one it uses. **AudioSettings** keeps configurations between runs as JSON: the one in use, and the last one used with each driver (its **For** is what the engine's **lastUsed** wants). Before the user has chosen anything, **AudioEngine.DefaultConfig** is WASAPI's **Default** on Windows, and the internal clock elsewhere. **AudioStatus.Describe** puts an **AudioState** in words for a status line (the device, its rate and buffer size, or what's wrong).
 
 While the configured device is missing, **AudioState.Waiting** is true and the engine looks for it every **DeviceWatchInterval** (two seconds by default; null to not look). Only that device is looked at: with ASIO, only its driver is loaded.
+
+# Settings Panel
+
+**AudioIOSharp.UILayout** is an audio settings panel for [UILayout](https://github.com/mikeoliphant/UILayout) applications (MonoGame): driver, device and its control panel, input and output channels, MIDI inputs, sample rate and buffer size, and a test (a tone, or the inputs looped back) with level meters.
+
+```bash
+dotnet add package AudioIOSharp.UILayout
+```
+
+```csharp
+var panel = new AudioSettingsPanel(engine, myClient, new AudioSettingsPanelOptions
+{
+    Applied = config => { settings.Remember(config); settings.Save(settingsPath); },
+    Close = () => HideSettings(),
+});
+```
+
+Call **panel.Refresh()** when you show it, **panel.Tick(seconds)** every frame, **panel.StopTest()** when you hide it, and **panel.AudioStateChanged(engine.State)** on the UI thread after the engine's **StateChanged** (which isn't raised on it), so MIDI inputs that come and go are shown as they do. Device work runs off the UI thread, so the panel stays responsive while an ASIO driver loads.
 
 # Real-time Tips
 

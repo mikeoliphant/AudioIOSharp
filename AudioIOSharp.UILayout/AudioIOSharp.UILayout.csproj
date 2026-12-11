@@ -1,0 +1,62 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    AudioIOSharp's audio settings panel for UILayout applications (AudioSettingsPanel): driver, device, channels, MIDI
+    inputs, rate and buffer size, with a test tone and level meters. On UILayout's MonoGame backend.
+
+    UILayout comes from its NuGet package (UILayout.MonoGame at UILayoutVersion), or from a checkout when UILayoutDir is
+    set (its projects referenced instead, for working on both together; an absolute path, or one relative to this
+    folder).
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>AudioIOSharp.UILayout</RootNamespace>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <UILayoutVersion>0.1.1</UILayoutVersion>
+    <UILayoutFromSource>false</UILayoutFromSource>
+    <UILayoutFromSource Condition="'$(UILayoutDir)' != ''">true</UILayoutFromSource>
+  </PropertyGroup>
+
+  <!-- The NuGet package, released with AudioIOSharp's: the same version (release.yml checks). -->
+  <PropertyGroup>
+    <PackageId>AudioIOSharp.UILayout</PackageId>
+    <Version>0.1.1</Version>
+    <Authors>Mike Oliphant</Authors>
+    <Copyright>Copyright © 2026 Mike Oliphant</Copyright>
+    <Description>An audio settings panel for AudioIOSharp in UILayout (MonoGame) applications: devices, channels, MIDI inputs, rate, buffer size and a test.</Description>
+    <PackageTags>audio;midi;settings;uilayout;monogame</PackageTags>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageProjectUrl>https://github.com/mikeoliphant/AudioIOSharp</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/mikeoliphant/AudioIOSharp</RepositoryUrl>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
+
+  <!-- The README, license and notices in the package's root (AudioIOSharp's package brings them to apps' output). -->
+  <ItemGroup>
+    <None Include="..\README.md" Pack="true" PackagePath="\" Visible="false" />
+    <None Include="..\LICENSE" Pack="true" PackagePath="\" Visible="false" />
+    <None Include="..\THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="\" Visible="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AudioIOSharp\AudioIOSharp.csproj" />
+  </ItemGroup>
+
+  <ItemGroup Condition="$(UILayoutFromSource)">
+    <ProjectReference Include="$(UILayoutDir)UILayout.MonoGame\UILayout.MonoGame.csproj" />
+  </ItemGroup>
+
+  <ItemGroup Condition="!$(UILayoutFromSource)">
+    <PackageReference Include="UILayout.MonoGame" Version="$(UILayoutVersion)" />
+  </ItemGroup>
+
+</Project>
