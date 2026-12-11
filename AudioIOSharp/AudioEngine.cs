@@ -28,6 +28,10 @@ public record AudioState(
 {
     /// <summary>The open stream's MIDI inputs that weren't opened, and why (not there, or in use by another program).</summary>
     public IReadOnlyList<string> MidiErrors { get; init; } = Array.Empty<string>();
+
+    /// <summary>Running on the internal clock (<see cref="Fallback"/>) while the configured device is looked for, to move
+    /// to it once it's there (<see cref="AudioEngine.DeviceWatchInterval"/>).</summary>
+    public bool Waiting { get; init; }
 }
 
 public enum AudioLogLevel
@@ -45,13 +49,16 @@ public enum AudioLogLevel
 /// its ports are in the graph from the start, and clients swap in and out of it.</item>
 /// <item>If the configured device can't be opened, the client runs on the internal clock instead
 /// (<see cref="AudioState.Fallback"/>), and the state says why.</item>
-/// <item>If the device stops while a client runs (unplugged, say), the configuration goes back to no device at the same
-/// rate (<see cref="ConfigChanged"/>, for the application to save), and the client carries on on the clock.</item>
+/// <item>If the device stops while a client runs (unplugged, say), the client carries on on the clock, at the same rate.
+/// The configuration keeps the device.</item>
+/// <item>While the client runs on the clock in place of the configured device, that device (and no other) is looked
+/// for every <see cref="DeviceWatchInterval"/>, and the client moves to it once it's there
+/// (<see cref="AudioState.Waiting"/>).</item>
 /// <item>A new configuration is checked against its device before the running one closes; if it can't be used, the
 /// previous one comes back.</item>
 /// </list>
 /// Saving configurations is the application's: it gives the engine the configuration last used with each driver
-/// (<c>lastUsed</c>), and saves what <see cref="SetConfig"/> returns and what <see cref="ConfigChanged"/> reports.
+/// (<c>lastUsed</c>), and saves what <see cref="SetConfig"/> returns.
 /// </summary>
 public class AudioEngine : IDisposable
 {
@@ -65,6 +72,9 @@ public class AudioEngine : IDisposable
     private AudioStream? stream;
     private IAudioClient? client;
     private string? error;
+    private CancellationTokenSource? watch;   // Looking for the configured device: the running watch, if any.
+
+    private long watchTicks = TimeSpan.FromSeconds(2).Ticks;   // DeviceWatchInterval; 0 when off.
 
     /// <param name="initial">The configuration to start with.</param>
     /// <param name="devices">The drivers besides the internal clock, which the engine always has (see
@@ -96,10 +106,6 @@ public class AudioEngine : IDisposable
     /// connections; a client attaching or detaching. Not on the audio thread.</summary>
     public event Action? StateChanged;
 
-    /// <summary>Raised when the engine changes the configuration itself: back to no device after the device failed.
-    /// The application saves it.</summary>
-    public event Action<AudioConfig>? ConfigChanged;
-
     /// <summary>What the engine has to say: devices that couldn't be opened or failed, and how it carried on.</summary>
     public event Action<AudioLogLevel, string>? Log;
 
@@ -114,6 +120,52 @@ public class AudioEngine : IDisposable
     public IAudioClient? Client => client;
 
     public AudioConfig Config => config;
+
+    /// <summary>
+    /// How often the configured device and MIDI inputs are looked after; null to not look. Only what's configured is
+    /// looked at:
+    /// <list type="bullet">
+    /// <item>The device, while the client runs on the internal clock in its place (it couldn't be opened, or it
+    /// stopped): for ASIO, only its driver is loaded.</item>
+    /// <item>The system's MIDI inputs (not JACK's, which connect as their ports come), while the configuration has any:
+    /// the system's list of names is read, the configured ones that have come are opened, and the ones that went from
+    /// it (switched off, unplugged) are dropped, all without stopping the audio. An input switched off and on again
+    /// between two looks isn't noticed.</item>
+    /// </list>
+    /// Two seconds by default.
+    /// </summary>
+    public TimeSpan? DeviceWatchInterval
+    {
+        get
+        {
+            long ticks = Volatile.Read(ref watchTicks);
+
+            return ticks > 0 ? TimeSpan.FromTicks(ticks) : null;
+        }
+        set
+        {
+            if (value is TimeSpan interval && interval <= TimeSpan.Zero)
+                throw new ArgumentOutOfRangeException(nameof(value), "The interval must be positive, or null to not look.");
+
+            Volatile.Write(ref watchTicks, value?.Ticks ?? 0);
+
+            _ = Task.Run(async () =>
+            {
+                await gate.WaitAsync();
+                try
+                {
+                    StopWatchLocked();
+                    WatchLocked();
+                }
+                finally
+                {
+                    gate.Release();
+                }
+
+                RaiseStateChanged();
+            });
+        }
+    }
 
     /// <summary>The configuration last used with a driver (from the application), or the driver's defaults.</summary>
     public AudioConfig ConfigFor(string driver) =>
@@ -183,6 +235,8 @@ public class AudioEngine : IDisposable
     // The client stops running: a resident stream carries on in silence; any other closes.
     private async Task DetachLocked()
     {
+        StopWatchLocked();
+
         client = null;
         if (stream != null && stream.Resident)
             stream.SetClient(null);
@@ -235,6 +289,8 @@ public class AudioEngine : IDisposable
 
         foreach (string midiError in stream.MidiErrors)
             Write(AudioLogLevel.Warning, midiError);
+
+        WatchLocked();
     }
 
     private async Task CloseStreamLocked()
@@ -249,12 +305,11 @@ public class AudioEngine : IDisposable
         }
     }
 
-    // The device stopped on its own (unplugged, say). With a client running, the configuration goes back to no device
-    // (the internal clock), at the same rate, so the client carries on and the application shows no device rather than
-    // one that's gone; choosing the device again brings it back. With no client, the stream just closes.
+    // The device stopped on its own (unplugged, say). With a client running, it carries on on the internal clock, at the
+    // same rate; the configuration keeps the device, which is looked for until it's back. With no client, the stream
+    // just closes.
     private void OnFailed(AudioStream failed, string message) => _ = Task.Run(async () =>
     {
-        AudioConfig? reset = null;
         await gate.WaitAsync();
         try
         {
@@ -267,18 +322,22 @@ public class AudioEngine : IDisposable
                 await CloseStreamLocked();
                 return;
             }
-            Write(AudioLogLevel.Error, $"{message} Switched to no audio device (the internal clock); the audio carries on.");
+            string until = DeviceWatchInterval != null ? "until it's back" : "until it's chosen again";
+            Write(AudioLogLevel.Error, $"{message} Running on the internal clock {until}; the audio carries on.");
+
             failed.Failed -= OnFailed;
             failed.Changed -= OnChanged;
             stream = null;
+
             try { await failed.Close(); }
             catch (Exception ex) { Write(AudioLogLevel.Warning, $"Closing the failed device: {ex.Message}"); }
-            config = ConfigFor(ClockDriver.Name) with { SampleRate = (int)failed.Format.SampleRate };
-            reset = config;
-            stream = await clock.Open(config, client);
+
+            stream = await clock.Open(config with { SampleRate = (int)failed.Format.SampleRate }, client);
             stream.Failed += OnFailed;
             stream.Changed += OnChanged;
             error = message;
+
+            WatchLocked();
         }
         catch (Exception ex)
         {
@@ -289,11 +348,135 @@ public class AudioEngine : IDisposable
             gate.Release();
         }
         RaiseStateChanged();
-        if (reset != null)
-            ConfigChanged?.Invoke(reset);
     });
 
     private void OnChanged(AudioStream changed) => RaiseStateChanged();
+
+    // ---- Waiting for the configured device ----
+
+    // Whether the client runs on the clock in place of the configured device.
+    private bool WaitingLocked =>
+        client != null && stream != null && !string.Equals(stream.Driver, config.Driver, StringComparison.OrdinalIgnoreCase);
+
+    // Whether there's something to look after: the configured device, or the system MIDI inputs a client's stream has
+    // configured (to open the ones that come, and drop the ones that go; the ones that are open are looked at too, since
+    // a device switched off only shows by going from the system's list).
+    private bool NeedsWatchLocked =>
+        WaitingLocked || (client != null && stream?.WatchesMidi == true);
+
+    // Starts looking after the configured device and MIDI inputs, when there's something to look after and looking is on.
+    private void WatchLocked()
+    {
+        if (watch != null || Volatile.Read(ref watchTicks) <= 0 || !NeedsWatchLocked)
+            return;
+
+        watch = new CancellationTokenSource();
+
+        _ = Watch(watch);
+    }
+
+    private void StopWatchLocked()
+    {
+        watch?.Cancel();
+        watch = null;
+    }
+
+    // Every interval: brings the stream's MIDI inputs up to date with the system's, and looks at the configured device,
+    // moving the client to it once it answers. Ends when there's nothing left to look after, or when the watch is
+    // stopped (a new configuration, the client detaching, looking turned off).
+    private async Task Watch(CancellationTokenSource self)
+    {
+        while (true)
+        {
+            long ticks = Volatile.Read(ref watchTicks);
+            if (ticks <= 0)
+                return;
+
+            try
+            {
+                await Task.Delay(TimeSpan.FromTicks(ticks), self.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            bool changed = false;
+            bool done = false;
+
+            await gate.WaitAsync();
+            try
+            {
+                if (watch != self)
+                    return;
+
+                if (stream?.WatchesMidi == true)
+                {
+                    foreach (string change in stream.RefreshMidi())
+                    {
+                        Write(AudioLogLevel.Info, change);
+
+                        changed = true;
+                    }
+                }
+
+                if (WaitingLocked)
+                    changed |= await TryDeviceLocked();
+
+                if (!NeedsWatchLocked)
+                {
+                    watch = null;
+                    done = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                Write(AudioLogLevel.Warning, $"Looking for {Describe(config)}: {ex.Message}");
+            }
+            finally
+            {
+                gate.Release();
+            }
+
+            if (changed)
+                RaiseStateChanged();
+
+            if (done)
+                return;
+        }
+    }
+
+    // Looks at the configured device (for ASIO, loading that driver alone), and only if it answers moves the client to
+    // it from the clock. Returns whether the client runs on it now.
+    private async Task<bool> TryDeviceLocked()
+    {
+        AudioDriver? driver = drivers.FirstOrDefault(d => string.Equals(d.DriverName, config.Driver, StringComparison.OrdinalIgnoreCase));
+        if (driver == null)
+            return false;
+
+        string? device = config.Device ?? (await driver.Devices()).FirstOrDefault();
+        if (device == null)
+            return false;
+
+        try
+        {
+            await driver.Info(device);
+        }
+        catch (Exception)
+        {
+            return false;   // Still not there.
+        }
+
+        await CloseStreamLocked();
+        await OpenLocked();     // Back on the clock if it still can't be opened (logged).
+
+        if (WaitingLocked)
+            return false;
+
+        Write(AudioLogLevel.Info, $"Back on {Describe(config)}: it's there again.");
+
+        return true;
+    }
 
     // ---- State ----
 
@@ -305,7 +488,11 @@ public class AudioEngine : IDisposable
             AudioConfig c = config;
             return s != null
                 ? new AudioState(true, s.Driver, s.Device, s.Format, s.BufferSize, s.InputLatency, s.OutputLatency,
-                    s.Connections(), client != null, s.Driver != c.Driver, error) { MidiErrors = s.MidiErrors }
+                    s.Connections(), client != null, s.Driver != c.Driver, error)
+                {
+                    MidiErrors = s.MidiErrors,
+                    Waiting = (watch != null) && !string.Equals(s.Driver, c.Driver, StringComparison.OrdinalIgnoreCase),
+                }
                 : new AudioState(false, c.Driver, c.Device, null, 0, 0, 0, null, client != null, false, error);
         }
     }
@@ -329,6 +516,8 @@ public class AudioEngine : IDisposable
         await gate.WaitAsync();
         try
         {
+            StopWatchLocked();  // The configuration that's opened next starts its own, if it needs one.
+
             AudioDriver driver = Driver(next.Driver);
             string device = next.Device ?? (await driver.Devices()).FirstOrDefault()
                 ?? throw new AudioException(AudioErrorKind.NotFound, $"There are no {driver.DriverName} devices.");
@@ -391,6 +580,8 @@ public class AudioEngine : IDisposable
         gate.Wait();
         try
         {
+            StopWatchLocked();
+
             client = null;
             CloseStreamLocked().Wait(TimeSpan.FromSeconds(5));
         }

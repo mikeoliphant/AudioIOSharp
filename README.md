@@ -9,7 +9,7 @@ AudioIOSharp connects your C# code to audio devices on Windows and Linux. Your c
 - **MIDI input:** each block's MIDI messages come with the audio, in time order, each at its sample offset in the block. From JACK's MIDI ports, Windows' MIDI devices (WinMM) or the ALSA sequencer on Linux.
 - **No allocations on the audio thread:** each channel is a span, exactly one block long. With JACK, the spans are JACK's own buffers, with nothing copied.
 - **Drivers:** ASIO (Windows), ALSA (Linux), JACK (Windows and Linux, including PipeWire's JACK) and **None**, an internal clock that runs your code in real time without a device.
-- **Robust:** the **AudioEngine** keeps your code running whatever the device does. If the device can't be opened, it runs on the internal clock instead. If the device stops (unplugged, say), it switches to no device at the same sample rate. A new configuration is checked before the running device closes, and the previous one stays if the new one can't be used.
+- **Robust:** the **AudioEngine** keeps your code running whatever the device does. If the device can't be opened, it runs on the internal clock instead. If the device stops (unplugged, say), it carries on on the clock at the same sample rate. Either way it keeps the device, looks for it (and only it) every couple of seconds, and moves back to it once it's there. A new configuration is checked before the running device closes, and the previous one stays if the new one can't be used.
 - **Switching devices without stopping:** moving to another device or driver carries on with the same code, which is prepared for the new format. A JACK client stays in the graph between runs, so connections made in a patchbay are kept.
 
 # Getting It
@@ -85,7 +85,9 @@ With JACK, the MIDI inputs are other programs' MIDI ports, and messages arrive a
 
 A MIDI input that isn't there (a keyboard unplugged) or that another program has open doesn't stop the audio: the device opens without it, and **AudioState.MidiErrors** says why.
 
-Each driver lists its devices (**Devices**) and what a device offers (**Info**: channels, MIDI inputs, sample rates and buffer sizes), for letting the user choose. **SetConfig** moves to a new configuration. Saving configurations is up to your application: the engine reports the configuration it uses, and tells you (**ConfigChanged**) when it changes it itself.
+Each driver lists its devices (**Devices**) and what a device offers (**Info**: channels, MIDI inputs, sample rates and buffer sizes), for letting the user choose. **SetConfig** moves to a new configuration. Saving configurations is up to your application: the engine reports the configuration it uses.
+
+While the configured device is missing, **AudioState.Waiting** is true and the engine looks for it every **DeviceWatchInterval** (two seconds by default; null to not look). Only that device is looked at: with ASIO, only its driver is loaded.
 
 # Real-time Tips
 

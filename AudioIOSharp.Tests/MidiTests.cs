@@ -137,10 +137,74 @@ public class MidiTests
         await engine.Attach(client);
 
         Assert.True(await client.BlockRan.WaitAsync(TimeSpan.FromSeconds(3)));
-        Assert.Empty(client.Format!.MidiInputs);
+        Assert.Equal(["No such keyboard"], client.Format!.MidiInputs);   // It keeps its port, for when it comes
         Assert.Contains(engine.State.MidiErrors, e => e.Contains("No such keyboard"));
 
         await engine.Detach(client);
+    }
+
+    [Fact]
+    public void Inputs_that_come_are_opened_and_inputs_that_go_are_dropped_keeping_their_ports()
+    {
+        var there = new List<string> { "B" };
+        var opened = new Dictionary<string, TestInput>();
+        using var midi = new TimedMidiInputs(["A", "B"], () => there.ToArray(), name => opened[name] = new TestInput());
+        var buffer = new MidiBuffer();
+
+        Assert.Equal(["A", "B"], midi.Names);
+        Assert.Equal(["The MIDI input 'A' isn't connected."], midi.Errors);
+        Assert.Equal(["B"], opened.Keys);
+
+        there.Add("A");
+        Assert.Equal(["The MIDI input 'A' is connected."], midi.Refresh());
+        Assert.Empty(midi.Errors);
+
+        midi.Fill(buffer, 256, 48000);
+        opened["A"].Ring.Write(Stopwatch.GetTimestamp(), 0x403C90);
+        midi.Fill(buffer, 256, 48000);
+        Assert.Equal(0, buffer.Events[0].Port);   // A came later, and has its configured port
+
+        there.Remove("B");
+        Assert.Equal(["The MIDI input 'B' went away."], midi.Refresh());
+        Assert.True(opened["B"].Disposed);
+        Assert.Equal(["The MIDI input 'B' isn't connected."], midi.Errors);
+        Assert.Empty(midi.Refresh());   // Nothing new
+
+        there.Add("B");
+        TestInput first = opened["B"];
+        Assert.Equal(["The MIDI input 'B' is connected."], midi.Refresh());
+        Assert.NotSame(first, opened["B"]);
+
+        opened["B"].Ring.Write(Stopwatch.GetTimestamp(), 0x403C90);
+        midi.Fill(buffer, 256, 48000);
+        Assert.Equal(1, buffer.Events[0].Port);
+    }
+
+    [Fact]
+    public void An_input_another_program_has_is_tried_again()
+    {
+        bool busy = true;
+        using var midi = new TimedMidiInputs(["A"], () => ["A"],
+            _ => busy ? throw new AudioException(AudioErrorKind.Busy, "The MIDI input 'A' is in use by another program.") : new TestInput());
+
+        Assert.Equal(["The MIDI input 'A' is in use by another program."], midi.Errors);
+
+        busy = false;
+        Assert.Equal(["The MIDI input 'A' is connected."], midi.Refresh());
+        Assert.Empty(midi.Errors);
+    }
+
+    [Fact]
+    public void Disposing_closes_every_open_input_and_stops_refreshing()
+    {
+        var opened = new List<TestInput>();
+        var midi = new TimedMidiInputs(["A", "B"], () => ["A", "B"], _ => { var input = new TestInput(); opened.Add(input); return input; });
+
+        midi.Dispose();
+
+        Assert.All(opened, input => Assert.True(input.Disposed));
+        Assert.Empty(midi.Refresh());
+        Assert.Equal(2, opened.Count);
     }
 
     [Fact]
@@ -154,6 +218,8 @@ public class MidiTests
 
     private class TestInput : MidiInput
     {
-        public override void Dispose() { }
+        public bool Disposed { get; private set; }
+
+        public override void Dispose() => Disposed = true;
     }
 }

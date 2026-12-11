@@ -71,6 +71,10 @@ public class ClockDriver : AudioDriver
         public override int BufferSize { get; }
         public override IReadOnlyList<string> MidiErrors => midi.Errors;
 
+        public override bool WatchesMidi => midi.Count > 0;
+
+        public override IReadOnlyList<string> RefreshMidi() => midi.Refresh();
+
         public override Task Close()
         {
             stopping = true;

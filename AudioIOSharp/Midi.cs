@@ -220,53 +220,136 @@ internal static class SystemMidi
 /// <summary>
 /// A stream's system MIDI inputs, opened with it and closed with it. Messages arrive between blocks, timestamped; each
 /// block takes the ones that arrived during the previous block and places them at the same position in this one: one
-/// block late, with their timing kept (rather than all at the start, a block's worth of jitter). An input that isn't
-/// there or can't be opened (another program has it) is left out, and said so in <see cref="Errors"/>: the audio runs
-/// regardless.
+/// block late, with their timing kept (rather than all at the start, a block's worth of jitter).
+/// <para>Each configured input has its port (<see cref="MidiEvent.Port"/>), in the configuration's order, whether it's
+/// open or not. One that isn't there or can't be opened (another program has it) is left out, and said so in
+/// <see cref="Errors"/>: the audio runs regardless. <see cref="Refresh"/> opens the ones that have come since, and drops
+/// the ones that went away, while the audio runs.</para>
 /// </summary>
 internal class TimedMidiInputs : IDisposable
 {
-    private readonly MidiInput[] inputs;
+    private readonly object sync = new();               // Refresh and Dispose, never the audio thread.
+    private readonly string[] names;                    // The configured inputs, by port.
+    private readonly MidiInput?[] inputs;               // By port: open, or null. Swapped under sync; read by Fill.
+    private readonly string?[] errors;                  // By port: why it isn't open. Under sync.
+    private readonly Func<IReadOnlyList<string>> available;
+    private readonly Func<string, MidiInput> open;
+    private volatile IReadOnlyList<string> errorList = Array.Empty<string>();
+    private bool disposed;
     private long previousStart;   // Stopwatch ticks at the previous block's start; 0 before the first.
 
     public TimedMidiInputs(AudioConfig config)
+        : this(config.MidiInputs ?? Array.Empty<string>(), SystemMidi.Inputs, SystemMidi.Open)
     {
-        var (present, missing) = config.MidiInputsIn(SystemMidi.Inputs());
-        var opened = new List<MidiInput>();
-        var names = new List<string>();
-        var errors = missing.Select(m => $"The MIDI input '{m}' isn't connected.").ToList();
+    }
 
-        foreach (string name in present)
-        {
-            try
-            {
-                opened.Add(SystemMidi.Open(name));
-                names.Add(name);
-            }
-            catch (Exception ex)
-            {
-                errors.Add(ex.Message);
-            }
-        }
+    /// <summary>The configured inputs, with where to find them and how to open them (the tests' own).</summary>
+    internal TimedMidiInputs(IReadOnlyList<string> configured, Func<IReadOnlyList<string>> available, Func<string, MidiInput> open)
+    {
+        names = configured.ToArray();
+        inputs = new MidiInput?[names.Length];
+        errors = new string?[names.Length];
+        this.available = available;
+        this.open = open;
 
-        inputs = opened.ToArray();
-        Names = names;
-        Errors = errors;
+        Refresh();
     }
 
     /// <summary>Inputs already open (the tests').</summary>
     internal TimedMidiInputs(MidiInput[] inputs, IReadOnlyList<string> names)
     {
-        this.inputs = inputs;
-        Names = names;
-        Errors = Array.Empty<string>();
+        this.names = names.ToArray();
+        this.inputs = inputs.ToArray();
+        errors = new string?[inputs.Length];
+        available = () => names;
+        open = name => throw new InvalidOperationException();
     }
 
-    /// <summary>The inputs opened, in the order of <see cref="MidiEvent.Port"/>.</summary>
-    public IReadOnlyList<string> Names { get; }
+    /// <summary>The configured inputs, in the order of <see cref="MidiEvent.Port"/>, open or not.</summary>
+    public IReadOnlyList<string> Names => names;
 
-    /// <summary>Why inputs the configuration names weren't opened.</summary>
-    public IReadOnlyList<string> Errors { get; }
+    /// <summary>How many inputs are configured.</summary>
+    public int Count => names.Length;
+
+    /// <summary>Why configured inputs aren't open now.</summary>
+    public IReadOnlyList<string> Errors => errorList;
+
+    /// <summary>
+    /// Looks at the system's inputs: opens the configured ones that are there and aren't open, and drops open ones that
+    /// went away (switched off, unplugged), while the audio runs. Returns what changed, for the log. Not on the audio
+    /// thread.
+    /// </summary>
+    public IReadOnlyList<string> Refresh()
+    {
+        var changes = new List<string>();
+        var gone = new List<MidiInput>();
+
+        lock (sync)
+        {
+            if (disposed || (names.Length == 0))
+                return changes;
+
+            IReadOnlyList<string> there = available();
+
+            for (int port = 0; port < names.Length; port++)
+            {
+                string name = names[port];
+                bool isThere = there.Contains(name, StringComparer.OrdinalIgnoreCase);
+                MidiInput? input = inputs[port];
+
+                if ((input != null) && !isThere)
+                {
+                    // Fill may still be reading its ring this block: the ring stays valid after the input closes.
+                    Volatile.Write(ref inputs[port], null);
+                    gone.Add(input);
+
+                    errors[port] = Missing(name);
+                    changes.Add($"The MIDI input '{name}' went away.");
+                }
+                else if ((input == null) && isThere)
+                {
+                    try
+                    {
+                        Volatile.Write(ref inputs[port], open(name));
+
+                        if (errors[port] != null)
+                            changes.Add($"The MIDI input '{name}' is connected.");
+
+                        errors[port] = null;
+                    }
+                    catch (Exception ex)
+                    {
+                        errors[port] = ex.Message;
+                    }
+                }
+                else if ((input == null) && !isThere)
+                {
+                    errors[port] = Missing(name);
+                }
+            }
+
+            errorList = errors.Where(e => e != null).Select(e => e!).ToArray();
+        }
+
+        foreach (MidiInput input in gone)
+            Close(input);
+
+        return changes;
+    }
+
+    private static string Missing(string name) => $"The MIDI input '{name}' isn't connected.";
+
+    private static void Close(MidiInput input)
+    {
+        try
+        {
+            input.Dispose();
+        }
+        catch (Exception)
+        {
+            // Closing a device that's gone.
+        }
+    }
 
     /// <summary>The audio thread, at the start of a block: the messages that arrived during the previous block, at
     /// their positions in this one.</summary>
@@ -286,7 +369,11 @@ internal class TimedMidiInputs : IDisposable
 
         for (int port = 0; port < inputs.Length; port++)
         {
-            MidiRing ring = inputs[port].Ring;
+            MidiInput? input = Volatile.Read(ref inputs[port]);
+            if (input == null)
+                continue;
+
+            MidiRing ring = input.Ring;
 
             while (ring.Peek(out long time, out int message) && (time <= now))
             {
@@ -315,15 +402,21 @@ internal class TimedMidiInputs : IDisposable
 
     public void Dispose()
     {
-        foreach (MidiInput input in inputs)
+        lock (sync)
         {
-            try
+            if (disposed)
+                return;
+
+            disposed = true;
+
+            for (int port = 0; port < inputs.Length; port++)
             {
-                input.Dispose();
-            }
-            catch (Exception)
-            {
-                // Closing a device that's gone.
+                MidiInput? input = inputs[port];
+
+                Volatile.Write(ref inputs[port], null);
+
+                if (input != null)
+                    Close(input);
             }
         }
     }

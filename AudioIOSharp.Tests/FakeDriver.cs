@@ -18,18 +18,38 @@ public class FakeDriver(string name = "Fake", bool resident = false) : AudioDriv
     /// <summary>Opening fails with this message.</summary>
     public string? OpenError { get; set; }
 
+    /// <summary>The device isn't there (unplugged): looking at it and opening it fail.</summary>
+    public bool Missing { get; set; }
+
     public FakeStream? Stream { get; private set; }
 
     public int Opened { get; private set; }
+
+    /// <summary>How many times the device was looked at.</summary>
+    public int Looked { get; private set; }
+
+    /// <summary>Streams say they have system MIDI inputs to look after.</summary>
+    public bool WatchesMidi { get; set; }
 
     public static AudioDeviceInfo Info0 { get; } = new(DeviceName, ["In 1", "In 2"], ["Out 1", "Out 2"], [44100, 48000], [128, 256], 48000, 256, false);
 
     public override Task<IReadOnlyList<string>> Devices() => Task.FromResult<IReadOnlyList<string>>([DeviceName]);
 
-    public override Task<AudioDeviceInfo> Info(string device) => Task.FromResult(Info0);
+    public override Task<AudioDeviceInfo> Info(string device)
+    {
+        Looked++;
+
+        if (Missing)
+            throw new AudioException(AudioErrorKind.Unavailable, "The device isn't connected.");
+
+        return Task.FromResult(Info0);
+    }
 
     public override Task<AudioStream> Open(AudioConfig config, IAudioClient? client)
     {
+        if (Missing)
+            throw new AudioException(AudioErrorKind.Unavailable, "The device isn't connected.");
+
         if (OpenError != null)
             throw new AudioException(AudioErrorKind.Unavailable, OpenError);
         config = config.Checked(Info0);
@@ -68,7 +88,16 @@ public unsafe class FakeStream : AudioStream
     public override int BufferSize => Format.MaxFrames;
     public override bool Resident => resident;
     public bool Closed { get; private set; }
+    public int MidiRefreshed { get; private set; }
+    public override bool WatchesMidi => owner.WatchesMidi;
     public float[][] Inputs => inputs;
+
+    public override IReadOnlyList<string> RefreshMidi()
+    {
+        MidiRefreshed++;
+
+        return ["The MIDI input 'Keys' is connected."];
+    }
     public float[][] Outputs => outputs;
 
     public override void SetClient(IAudioClient? newClient)

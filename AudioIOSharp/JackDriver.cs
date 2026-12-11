@@ -72,10 +72,10 @@ public class JackDriver : AudioDriver
             AudioDeviceInfo info = InfoOf(processor);
             config = config.Checked(info);
             var (inputs, outputs) = config.Channels(info);
-            var (midiSources, missing) = config.MidiInputsIn(info.MidiInputs);
-            string[] midiErrors = missing.Select(m => $"The JACK MIDI port '{m}' isn't in the graph.").ToArray();
+            // A port for each configured MIDI source, there or not: one that comes later is connected then.
+            string[] midiSources = (config.MidiInputs ?? Array.Empty<string>()).ToArray();
             var stream = new JackStream(this, processor, inputs.Select(i => info.Inputs[i]).ToArray(), outputs.Select(o => info.Outputs[o]).ToArray(),
-                midiSources, midiErrors, client);
+                midiSources, client);
             lock (sync)
                 open = stream;
             return stream;
@@ -148,7 +148,7 @@ public class JackDriver : AudioDriver
         private readonly string[] sources, destinations, midiSources;
         private readonly AudioPort[] inputs, outputs;
         private readonly MidiPort[] midiInputs;
-        private readonly IReadOnlyList<string> midiErrors;
+        private volatile IReadOnlyList<string> midiErrors = Array.Empty<string>();
         private volatile StreamBuffers? buffers;
         private volatile AudioFormat format;
         private int xruns;
@@ -156,7 +156,7 @@ public class JackDriver : AudioDriver
         private bool closed;
 
         public JackStream(JackDriver owner, Processor processor, string[] sources, string[] destinations, string[] midiSources,
-            IReadOnlyList<string> midiErrors, IAudioClient? client)
+            IAudioClient? client)
         {
             this.owner = owner;
             Processor = processor;
@@ -164,7 +164,6 @@ public class JackDriver : AudioDriver
             this.sources = sources;
             this.destinations = destinations;
             this.midiSources = midiSources;
-            this.midiErrors = midiErrors;
             inputs = sources.Select((_, i) => processor.RegisterAudioPort($"in_{i + 1}", Direction.In)).ToArray();
             outputs = destinations.Select((_, i) => processor.RegisterAudioPort($"out_{i + 1}", Direction.Out)).ToArray();
             midiInputs = midiSources.Select((_, i) => processor.RegisterMidiPort($"midi_in_{i + 1}", Direction.In)).ToArray();
@@ -174,8 +173,13 @@ public class JackDriver : AudioDriver
             processor.BufferSizeChanged += (_, _) => Restart();
             processor.SampleRateChanged += (_, _) => Restart();
             // The graph changing (connections to the client's ports, from a patchbay, say; ports coming and going) is
-            // reported, a moment after the last change of a burst.
-            changes = new Timer(_ => OnChanged());
+            // reported, a moment after the last change of a burst; a configured MIDI source that has come is connected
+            // then (not from JACK's notification thread, which mustn't call the server).
+            changes = new Timer(_ =>
+            {
+                ConnectMidi();
+                OnChanged();
+            });
             processor.PortsConnected += (_, e) =>
             {
                 if (Mine(e.Source) || Mine(e.Destination))
@@ -280,6 +284,55 @@ public class JackDriver : AudioDriver
                 outputs[o].ConnectTo(destinations[o]);
             for (int m = 0; m < midiInputs.Length; m++)
                 midiInputs[m].ConnectTo(midiSources[m]);
+
+            midiErrors = MidiErrorsNow();
+        }
+
+        // Connects the configured MIDI sources that aren't connected and are in the graph now (they come and go with
+        // their device or program), and notes the ones that aren't.
+        private void ConnectMidi()
+        {
+            if (midiInputs.Length == 0)
+                return;
+
+            lock (this)
+            {
+                if (closed)
+                    return;
+
+                try
+                {
+                    for (int m = 0; m < midiInputs.Length; m++)
+                    {
+                        if (midiInputs[m].IsRegistered && !midiInputs[m].IsConnected)
+                            midiInputs[m].ConnectTo(midiSources[m]);
+                    }
+
+                    midiErrors = MidiErrorsNow();
+                }
+                catch (Exception)
+                {
+                    // The server has gone: the stream is about to fail.
+                }
+            }
+        }
+
+        private IReadOnlyList<string> MidiErrorsNow()
+        {
+            var errors = new List<string>();
+
+            for (int m = 0; m < midiInputs.Length; m++)
+            {
+                bool connected;
+
+                try { connected = midiInputs[m].IsRegistered && midiInputs[m].GetConnections().Contains(midiSources[m]); }
+                catch (Exception) { connected = false; }
+
+                if (!connected)
+                    errors.Add($"The JACK MIDI port '{midiSources[m]}' isn't connected.");
+            }
+
+            return errors;
         }
 
         // The server's buffer size or rate changed: prepare the client for it while nothing runs (deactivating drops the

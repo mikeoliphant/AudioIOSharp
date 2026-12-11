@@ -244,6 +244,10 @@ public class AsioDriver : AudioDriver, IDisposable
         public override int OutputLatency => device.OutputLatencySamples;
         public override IReadOnlyList<string> MidiErrors => midi.Errors;
 
+        public override bool WatchesMidi => midi.Count > 0;
+
+        public override IReadOnlyList<string> RefreshMidi() => midi.Refresh();
+
         private AudioFormat Prepare()
         {
             var f = new AudioFormat(device.CurrentSampleRate, device.FramesPerBuffer, inputNames, outputNames) { MidiInputs = midi.Names };

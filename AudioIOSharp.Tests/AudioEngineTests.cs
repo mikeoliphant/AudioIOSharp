@@ -79,29 +79,150 @@ public class AudioEngineTests
         Assert.Contains(logged, m => m.Contains("running on the internal clock") && m.Contains("No device is connected."));
     }
 
+    static async Task Until(Func<bool> condition)
+    {
+        DateTime end = DateTime.UtcNow + Timeout;
+        while (!condition())
+        {
+            Assert.True(DateTime.UtcNow < end, "timed out");
+
+            await Task.Delay(10);
+        }
+    }
+
     [Fact]
-    public async Task ADeviceFailingWhileRunningSwitchesToNoDeviceAtTheSameRate()
+    public async Task ADeviceFailingWhileRunningKeepsItsPlaceAndTheClockTakesOverAtTheSameRate()
     {
         var fake = new FakeDriver();
         using var engine = new AudioEngine(new AudioConfig { Driver = "Fake", SampleRate = 44100 }, [fake]);
-        var reset = new TaskCompletionSource<AudioConfig>();
-        engine.ConfigChanged += c => reset.TrySetResult(c);
+        engine.DeviceWatchInterval = null;
         var client = new TestClient();
         await engine.Attach(client);
-        fake.Stream!.Run();
+        FakeStream failed = fake.Stream!;
+        failed.Run();
         await Blocks(client, 1);
 
-        fake.Stream.Fail("The device was unplugged.");
-        AudioConfig config = await reset.Task.WaitAsync(Timeout);
+        fake.Missing = true;
+        failed.Fail("The device was unplugged.");
+        await Until(() => engine.State.Driver == ClockDriver.Name);
 
-        Assert.Equal(ClockDriver.Name, config.Driver);
-        Assert.Equal(44100, config.SampleRate);
-        Assert.Equal(config, engine.Config);
-        Assert.True(fake.Stream.Closed);
-        Assert.Equal("The device was unplugged.", engine.State.Error);
+        Assert.Equal("Fake", engine.Config.Driver); // kept: used again once it's there
+        Assert.Equal(44100, engine.Config.SampleRate);
+        Assert.True(failed.Closed);
+        AudioState state = engine.State;
+        Assert.True(state.Fallback);
+        Assert.False(state.Waiting); // looking is off
+        Assert.Equal("The device was unplugged.", state.Error);
         await Blocks(client, 5); // the client carries on, on the clock
-        Assert.Equal(ClockDriver.Name, engine.State.Driver);
         Assert.Equal(44100, client.Format!.SampleRate);
+    }
+
+    [Fact]
+    public async Task ADeviceThatStoppedIsUsedAgainOnceItsBack()
+    {
+        var fake = new FakeDriver();
+        using var engine = new AudioEngine(new AudioConfig { Driver = "Fake" }, [fake]);
+        engine.DeviceWatchInterval = TimeSpan.FromMilliseconds(20);
+        var client = new TestClient();
+        await engine.Attach(client);
+
+        fake.Missing = true;
+        fake.Stream!.Fail("The device was unplugged.");
+        await Until(() => engine.State.Waiting);
+        await Until(() => fake.Looked >= 3); // looked at, not opened, while it's missing
+        Assert.Equal(1, fake.Opened);
+
+        fake.Missing = false;
+        await Until(() => engine.State is { Open: true, Driver: "Fake" });
+
+        Assert.Equal(2, fake.Opened);
+        AudioState state = engine.State;
+        Assert.False(state.Fallback);
+        Assert.False(state.Waiting);
+        Assert.Null(state.Error);
+        fake.Stream.Run();
+        await Blocks(client, 1);
+    }
+
+    [Fact]
+    public async Task ADeviceMissingAtTheStartIsUsedOnceItsThere()
+    {
+        var fake = new FakeDriver { Missing = true };
+        using var engine = new AudioEngine(new AudioConfig { Driver = "Fake" }, [fake]);
+        engine.DeviceWatchInterval = TimeSpan.FromMilliseconds(20);
+        var client = new TestClient();
+        await engine.Attach(client);
+        await Until(() => engine.State.Waiting);
+        Assert.True(engine.State.Fallback);
+
+        fake.Missing = false;
+        await Until(() => engine.State is { Open: true, Driver: "Fake" });
+
+        Assert.False(engine.State.Waiting);
+        Assert.Equal(1, fake.Opened);
+    }
+
+    [Fact]
+    public async Task NothingIsLookedAtWhenLookingIsOffOrTheDeviceIsRunning()
+    {
+        var fake = new FakeDriver { Missing = true };
+        using var engine = new AudioEngine(new AudioConfig { Driver = "Fake" }, [fake]);
+        engine.DeviceWatchInterval = null;
+        var client = new TestClient();
+        await engine.Attach(client);
+        await Task.Delay(100);
+        Assert.Equal(0, fake.Looked);
+        Assert.False(engine.State.Waiting);
+
+        fake.Missing = false;
+        engine.DeviceWatchInterval = TimeSpan.FromMilliseconds(20);   // turned on while waiting: starts looking
+        await Until(() => engine.State is { Open: true, Driver: "Fake" });
+
+        int looked = fake.Looked;
+        await Task.Delay(100);
+        Assert.Equal(looked, fake.Looked); // the device runs: no more looking
+    }
+
+    [Fact]
+    public async Task AStreamsMidiInputsAreLookedAfterWhileItRuns()
+    {
+        var fake = new FakeDriver { WatchesMidi = true };
+        using var engine = new AudioEngine(new AudioConfig { Driver = "Fake" }, [fake]);
+        engine.DeviceWatchInterval = TimeSpan.FromMilliseconds(20);
+        var logged = new List<string>();
+        engine.Log += (_, message) => { lock (logged) logged.Add(message); };
+        var client = new TestClient();
+        await engine.Attach(client);
+
+        await Until(() => fake.Stream!.MidiRefreshed >= 3);
+
+        Assert.False(engine.State.Waiting);   // The device runs: it's only the MIDI
+        Assert.Equal(0, fake.Looked);
+        lock (logged)
+            Assert.Contains("The MIDI input 'Keys' is connected.", logged);
+
+        await engine.Detach(client);
+        int refreshed = fake.Stream!.MidiRefreshed;
+        await Task.Delay(100);
+        Assert.Equal(refreshed, fake.Stream.MidiRefreshed);   // No client: nothing looked after
+    }
+
+    [Fact]
+    public async Task ANewConfigurationStopsLookingForTheOldDevice()
+    {
+        var fake = new FakeDriver { Missing = true };
+        using var engine = new AudioEngine(new AudioConfig { Driver = "Fake" }, [fake]);
+        engine.DeviceWatchInterval = TimeSpan.FromMilliseconds(20);
+        var client = new TestClient();
+        await engine.Attach(client);
+        await Until(() => engine.State.Waiting);
+
+        await engine.SetConfig(new AudioConfig { Driver = ClockDriver.Name });
+
+        Assert.False(engine.State.Waiting);
+        int looked = fake.Looked;
+        await Task.Delay(100);
+        Assert.Equal(looked, fake.Looked);
     }
 
     [Fact]

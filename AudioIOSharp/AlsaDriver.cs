@@ -405,6 +405,10 @@ public class AlsaDriver : AudioDriver
 
         public override IReadOnlyList<string> MidiErrors => midi.Errors;
 
+        public override bool WatchesMidi => midi.Count > 0;
+
+        public override IReadOnlyList<string> RefreshMidi() => midi.Refresh();
+
         // Opens one direction with all its channels, at the rate and period size, in the best format it takes
         private Direction OpenDirection(int stream, int rate, int[] selected, AudioDeviceInfo info)
         {

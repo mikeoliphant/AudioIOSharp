@@ -4,7 +4,9 @@ namespace AudioIOSharp;
 /// by name, in the order of <see cref="AudioBuffers.Input"/> and <see cref="AudioBuffers.Output"/>.</summary>
 public record AudioFormat(double SampleRate, int MaxFrames, IReadOnlyList<string> Inputs, IReadOnlyList<string> Outputs)
 {
-    /// <summary>The MIDI inputs the stream opened, by name, in the order of <see cref="MidiEvent.Port"/>.</summary>
+    /// <summary>The configured MIDI inputs, by name, in the order of <see cref="MidiEvent.Port"/>: each keeps its port
+    /// whether it's open or not, so one that comes later doesn't move the others (<see cref="AudioStream.MidiErrors"/>
+    /// says which aren't open).</summary>
     public IReadOnlyList<string> MidiInputs { get; init; } = Array.Empty<string>();
 }
 
@@ -181,8 +183,16 @@ public abstract class AudioStream
     public virtual int InputLatency => 0;
     public virtual int OutputLatency => 0;
 
-    /// <summary>Why MIDI inputs the configuration names weren't opened (not there, or in use by another program).</summary>
+    /// <summary>Why MIDI inputs the configuration names aren't open now (not there, or in use by another program).</summary>
     public virtual IReadOnlyList<string> MidiErrors => Array.Empty<string>();
+
+    /// <summary>Whether the stream has the system's MIDI inputs to look after (<see cref="RefreshMidi"/>): configured
+    /// ones, with a driver whose device carries no MIDI of its own. JACK's connects its own as ports come.</summary>
+    public virtual bool WatchesMidi => false;
+
+    /// <summary>Opens the configured MIDI inputs that have come since, and drops the ones that went away, while the
+    /// audio runs. Returns what changed, for the log.</summary>
+    public virtual IReadOnlyList<string> RefreshMidi() => Array.Empty<string>();
 
     /// <summary>Raised, off the audio thread, when the device stops on its own: unplugged, or a driver fault.</summary>
     public event Action<AudioStream, string>? Failed;
