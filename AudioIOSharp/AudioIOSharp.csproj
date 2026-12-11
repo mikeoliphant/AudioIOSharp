@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    Real-time, allocation-free audio I/O: audio drivers (ASIO, ALSA, JACK, an internal clock) behind one interface, with a
+    Real-time, allocation-free audio I/O: audio drivers (ASIO, WASAPI, ALSA, JACK, an internal clock) behind one interface, with a
     callback per block on the driver's audio thread.
   -->
   <PropertyGroup>
@@ -19,8 +19,8 @@
     <Version>0.1.1</Version>
     <Authors>Mike Oliphant</Authors>
     <Copyright>Copyright © 2026 Mike Oliphant</Copyright>
-    <Description>Real-time, allocation-free audio and MIDI I/O for .NET: ASIO, ALSA, JACK.</Description>
-    <PackageTags>audio;midi;asio;alsa;jack;realtime</PackageTags>
+    <Description>Real-time, allocation-free audio and MIDI I/O for .NET: ASIO, WASAPI, ALSA, JACK.</Description>
+    <PackageTags>audio;midi;asio;wasapi;alsa;jack;realtime</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageProjectUrl>https://github.com/mikeoliphant/AudioIOSharp</PackageProjectUrl>
@@ -61,6 +61,8 @@
     <!-- Content files not private (the default makes them so): JackSharpCore's license reaches AudioIOSharp's users -->
     <PackageReference Include="JackSharpCore" Version="1.1.2" PrivateAssets="analyzers;build" />
     <PackageReference Include="NAudio.Asio" Version="3.3.0" />
+    <!-- WASAPI through NAudio's Core Audio wrappers (the stream's own thread and buffers, not its players) -->
+    <PackageReference Include="NAudio.Wasapi" Version="3.3.0" />
   </ItemGroup>
 
 </Project>

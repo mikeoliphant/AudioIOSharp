@@ -10,7 +10,7 @@ licenses/AudioIOSharp/ in the build output of every project that references it, 
 Kept by hand: when a reference is added or a package version changes, update this file.
 
 ===============================================================================
-NAudio 3.3.0 (NAudio.Asio, NAudio.Core): the ASIO driver
+NAudio 3.3.0 (NAudio.Asio, NAudio.Wasapi, NAudio.Core): the ASIO and WASAPI drivers
 https://github.com/naudio/NAudio
 ===============================================================================
 

@@ -293,6 +293,25 @@ public class AudioEngineTests
     }
 
     [Fact]
+    public void TheDefaultConfigurationIsWasapisDefaultOnWindowsAndTheClockElsewhere()
+    {
+        AudioConfig withInputs = AudioEngine.DefaultConfig(inputs: true);
+        AudioConfig without = AudioEngine.DefaultConfig(inputs: false);
+
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Equal((WasapiDriver.Name, WasapiDriver.DefaultDevice), (withInputs.Driver, withInputs.Device));
+            Assert.Null(withInputs.Inputs);    // The device's first: Windows' default input
+            Assert.Empty(without.Inputs!);     // None
+        }
+        else
+        {
+            Assert.Equal(ClockDriver.Name, withInputs.Driver);
+            Assert.Equal(ClockDriver.Name, without.Driver);
+        }
+    }
+
+    [Fact]
     public void AnUnknownDriverIsAnInvalidValue()
     {
         using var engine = new AudioEngine(new AudioConfig());

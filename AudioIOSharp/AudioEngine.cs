@@ -32,6 +32,12 @@ public record AudioState(
     /// <summary>Running on the internal clock (<see cref="Fallback"/>) while the configured device is looked for, to move
     /// to it once it's there (<see cref="AudioEngine.DeviceWatchInterval"/>).</summary>
     public bool Waiting { get; init; }
+
+    /// <summary>The configured driver: the one that should be running (with <see cref="Fallback"/>, it isn't).</summary>
+    public string ConfiguredDriver { get; init; } = "";
+
+    /// <summary>The configured device, or null for the driver's first.</summary>
+    public string? ConfiguredDevice { get; init; }
 }
 
 public enum AudioLogLevel
@@ -88,18 +94,43 @@ public class AudioEngine : IDisposable
         this.lastUsed = lastUsed ?? (_ => null);
     }
 
-    /// <summary>The drivers this platform has: ASIO on Windows, ALSA on Linux, and JACK where it's installed (its
+    /// <summary>The drivers this platform has: ASIO and WASAPI on Windows, ALSA on Linux, and JACK where it's installed (its
     /// client named <paramref name="jackClientName"/> in the graph).</summary>
     public static IReadOnlyList<AudioDriver> PlatformDrivers(string jackClientName)
     {
         var list = new List<AudioDriver>();
         if (OperatingSystem.IsWindows())
+        {
             list.Add(new AsioDriver());
+            list.Add(new WasapiDriver());
+        }
         if (OperatingSystem.IsLinux() && AlsaDriver.IsAvailable)
             list.Add(new AlsaDriver());
         if (JackDriver.IsAvailable)
             list.Add(new JackDriver(jackClientName));
         return list;
+    }
+
+    /// <summary>
+    /// The configuration to start with when the user hasn't chosen one: on Windows, WASAPI's
+    /// <see cref="WasapiDriver.DefaultDevice"/> (every Windows PC has it, it follows the user's output, and it's shared
+    /// with other programs), its first input only when <paramref name="inputs"/> is true (Windows' default input, whose
+    /// opening shows that a program uses the microphone); elsewhere, the internal clock (an ALSA card may be a sound
+    /// server's, and JACK needs a running server, so neither is safe to assume).
+    /// </summary>
+    public static AudioConfig DefaultConfig(bool inputs)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return new AudioConfig
+            {
+                Driver = WasapiDriver.Name,
+                Device = WasapiDriver.DefaultDevice,
+                Inputs = inputs ? null : Array.Empty<string>(),
+            };
+        }
+
+        return new AudioConfig();
     }
 
     /// <summary>Raised when the state changes: a stream opening, closing, failing or changing its format, latencies or
@@ -492,8 +523,14 @@ public class AudioEngine : IDisposable
                 {
                     MidiErrors = s.MidiErrors,
                     Waiting = (watch != null) && !string.Equals(s.Driver, c.Driver, StringComparison.OrdinalIgnoreCase),
+                    ConfiguredDriver = c.Driver,
+                    ConfiguredDevice = c.Device,
                 }
-                : new AudioState(false, c.Driver, c.Device, null, 0, 0, 0, null, client != null, false, error);
+                : new AudioState(false, c.Driver, c.Device, null, 0, 0, 0, null, client != null, false, error)
+                {
+                    ConfiguredDriver = c.Driver,
+                    ConfiguredDevice = c.Device,
+                };
         }
     }
 
