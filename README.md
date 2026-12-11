@@ -3,6 +3,8 @@ Real-time, allocation-free audio and MIDI I/O for .NET
 
 AudioIOSharp connects your C# code to audio devices on Windows and Linux. Your code gets a callback for every block of audio, with the inputs to read, the outputs to write and the block's MIDI input, and nothing is allocated on the audio thread. It started as the audio engine of [SpiceForge](https://github.com/mikeoliphant/SpiceForge), and is also the audio engine of [AudioPlugSharp](https://github.com/mikeoliphant/AudioPlugSharp)'s standalone host.
 
+macOS Core Audio is not currently supported, but it certainly could be. If you have a use case and are willing to do some testing, please open an issue.
+
 # Features
 
 - **Duplex audio:** one callback per block reads the inputs and writes the outputs.
