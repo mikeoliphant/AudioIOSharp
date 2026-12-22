@@ -1,8 +1,8 @@
 namespace AudioIOSharp;
 
 /// <summary>
-/// Input audio from a stream with a clock of its own (a WASAPI capture endpoint) for a stream driven by another (the
-/// render endpoint): what's captured is written as it comes, and each block reads what it needs. A fill level of
+/// Input audio from a stream with a clock of its own (a WASAPI capture endpoint, a Mac's microphone) for a stream driven
+/// by another (the output): what's captured is written as it comes, and each block reads what it needs. A fill level of
 /// <see cref="Target"/> frames is kept, enough for the capture side's packets to arrive unevenly. When the two clocks
 /// drift apart, the fill level slips back to the target: frames are dropped when it grows past the target by
 /// <see cref="Slack"/>, and silence is read (and it fills to the target again) when it runs out. Each slip is a glitch,

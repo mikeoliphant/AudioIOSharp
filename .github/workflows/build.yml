@@ -1,8 +1,14 @@
-# Builds AudioIOSharp and runs its tests on Windows and Linux. The NuGet package is packed only by release.yml.
+# Builds AudioIOSharp and runs its tests on Windows and Linux, and on macOS when run by hand with "macos" checked (its
+# runners can take long to get). The NuGet package is packed only by release.yml.
 name: Build
 
 on:
   workflow_dispatch:
+    inputs:
+      macos:
+        description: "Test on macOS too"
+        type: boolean
+        default: false
   # Every pull request gets the full check (no path filters)
   pull_request:
   # Pushes to main, except for documentation-only changes
@@ -25,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
+        os: ${{ fromJSON(inputs.macos && '["windows-latest","ubuntu-latest","macos-15"]' || '["windows-latest","ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
 
@@ -42,4 +48,5 @@ jobs:
       run: dotnet build AudioIOSharp.slnx -c Release
 
     - name: Test
-      run: dotnet test AudioIOSharp.Tests -c Release --no-build
+      # Detailed: the macOS tests say which audio devices the runner has
+      run: dotnet test AudioIOSharp.Tests -c Release --no-build --logger "console;verbosity=detailed"

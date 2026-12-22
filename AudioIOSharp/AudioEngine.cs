@@ -94,8 +94,8 @@ public class AudioEngine : IDisposable
         this.lastUsed = lastUsed ?? (_ => null);
     }
 
-    /// <summary>The drivers this platform has: ASIO and WASAPI on Windows, ALSA on Linux, and JACK where it's installed (its
-    /// client named <paramref name="jackClientName"/> in the graph).</summary>
+    /// <summary>The drivers this platform has: ASIO and WASAPI on Windows, ALSA on Linux, Core Audio on macOS, and JACK where it's
+    /// installed (its client named <paramref name="jackClientName"/> in the graph).</summary>
     public static IReadOnlyList<AudioDriver> PlatformDrivers(string jackClientName)
     {
         var list = new List<AudioDriver>();
@@ -106,6 +106,8 @@ public class AudioEngine : IDisposable
         }
         if (OperatingSystem.IsLinux() && AlsaDriver.IsAvailable)
             list.Add(new AlsaDriver());
+        if (OperatingSystem.IsMacOS())
+            list.Add(new CoreAudioDriver());
         if (JackDriver.IsAvailable)
             list.Add(new JackDriver(jackClientName));
         return list;
@@ -115,7 +117,8 @@ public class AudioEngine : IDisposable
     /// The configuration to start with when the user hasn't chosen one: on Windows, WASAPI's
     /// <see cref="WasapiDriver.DefaultDevice"/> (every Windows PC has it, it follows the user's output, and it's shared
     /// with other programs), its first input only when <paramref name="inputs"/> is true (Windows' default input, whose
-    /// opening shows that a program uses the microphone); elsewhere, the internal clock (an ALSA card may be a sound
+    /// opening shows that a program uses the microphone); on macOS, Core Audio's <see cref="CoreAudioDriver.DefaultDevice"/>,
+    /// likewise; elsewhere, the internal clock (an ALSA card may be a sound
     /// server's, and JACK needs a running server, so neither is safe to assume).
     /// </summary>
     public static AudioConfig DefaultConfig(bool inputs)
@@ -126,6 +129,16 @@ public class AudioEngine : IDisposable
             {
                 Driver = WasapiDriver.Name,
                 Device = WasapiDriver.DefaultDevice,
+                Inputs = inputs ? null : Array.Empty<string>(),
+            };
+        }
+
+        if (OperatingSystem.IsMacOS())
+        {
+            return new AudioConfig
+            {
+                Driver = CoreAudioDriver.Name,
+                Device = CoreAudioDriver.DefaultDevice,
                 Inputs = inputs ? null : Array.Empty<string>(),
             };
         }

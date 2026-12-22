@@ -293,7 +293,7 @@ public class AudioEngineTests
     }
 
     [Fact]
-    public void TheDefaultConfigurationIsWasapisDefaultOnWindowsAndTheClockElsewhere()
+    public void TheDefaultConfigurationIsTheSystemsDefaultOnWindowsAndMacOSAndTheClockElsewhere()
     {
         AudioConfig withInputs = AudioEngine.DefaultConfig(inputs: true);
         AudioConfig without = AudioEngine.DefaultConfig(inputs: false);
@@ -303,6 +303,12 @@ public class AudioEngineTests
             Assert.Equal((WasapiDriver.Name, WasapiDriver.DefaultDevice), (withInputs.Driver, withInputs.Device));
             Assert.Null(withInputs.Inputs);    // The device's first: Windows' default input
             Assert.Empty(without.Inputs!);     // None
+        }
+        else if (OperatingSystem.IsMacOS())
+        {
+            Assert.Equal((CoreAudioDriver.Name, CoreAudioDriver.DefaultDevice), (withInputs.Driver, withInputs.Device));
+            Assert.Null(withInputs.Inputs);
+            Assert.Empty(without.Inputs!);
         }
         else
         {
