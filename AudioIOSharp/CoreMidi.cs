@@ -103,9 +103,10 @@ internal static unsafe partial class CoreMidi
 
     private static readonly CallbackTable<Input> OpenInputs = new();
 
-    // Property names: constants of CoreMIDI's, CFStrings.
-    private static readonly nint DisplayName = Constant(Library, "kMIDIPropertyDisplayName");
-    private static readonly nint Offline = Constant(Library, "kMIDIPropertyOffline");
+    // Property names: variables of CoreMIDI's, CFStrings. They're null until the process has made its first client, so
+    // they're read once there is one.
+    private static nint displayName;
+    private static nint offlineFlag;
 
     // Packets are stamped with mach_absolute_time, and Stopwatch counts the same clock in nanoseconds.
     private static readonly (uint Numerator, uint Denominator) TicksPerHostTick = HostClock();
@@ -136,10 +137,10 @@ internal static unsafe partial class CoreMidi
             uint endpoint = MIDIGetSource(i);
 
             // A device that was unplugged can stay in the list, marked offline.
-            if ((endpoint == 0) || ((MIDIObjectGetIntegerProperty(endpoint, Offline, out int offline) == 0) && (offline != 0)))
+            if ((endpoint == 0) || ((MIDIObjectGetIntegerProperty(endpoint, offlineFlag, out int offline) == 0) && (offline != 0)))
                 continue;
 
-            string name = (MIDIObjectGetStringProperty(endpoint, DisplayName, out nint text) == 0)
+            string name = (MIDIObjectGetStringProperty(endpoint, displayName, out nint text) == 0)
                 ? CoreAudioNative.TakeString(text).Trim()
                 : "";
 
@@ -198,6 +199,9 @@ internal static unsafe partial class CoreMidi
 
             if (status != 0)
                 throw CoreAudioNative.Error("CoreMIDI couldn't be started", status);
+
+            displayName = Constant(Library, "kMIDIPropertyDisplayName");
+            offlineFlag = Constant(Library, "kMIDIPropertyOffline");
 
             client = made;
 
