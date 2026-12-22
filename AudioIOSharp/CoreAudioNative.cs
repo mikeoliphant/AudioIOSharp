@@ -133,8 +133,12 @@ internal static unsafe partial class CoreAudioNative
 
     public static string GetString(uint obj, uint selector)
     {
-        nint text = Get<nint>(obj, selector, ScopeGlobal, 0);
+        return TakeString(Get<nint>(obj, selector, ScopeGlobal, 0));
+    }
 
+    /// <summary>A CFString's text, releasing it; empty for none.</summary>
+    public static string TakeString(nint text)
+    {
         if (text == 0)
             return "";
 
@@ -146,6 +150,17 @@ internal static unsafe partial class CoreAudioNative
         CFRelease(text);
 
         return copied ? Marshal.PtrToStringUTF8((nint)buffer) ?? "" : "";
+    }
+
+    /// <summary>A CFString, to be released with <see cref="CFRelease"/>.</summary>
+    public static nint MakeString(string text)
+    {
+        nint utf8 = Marshal.StringToCoTaskMemUTF8(text);
+        nint made = CFStringCreateWithCString(0, (byte*)utf8, Utf8);
+
+        Marshal.FreeCoTaskMem(utf8);
+
+        return made;
     }
 
     /// <summary>Sets a property. Returns the error, 0 for none. A device can take a while to do as it's told (its sample
@@ -223,5 +238,8 @@ internal static unsafe partial class CoreAudioNative
     private static partial byte CFStringGetCString(nint text, byte* buffer, nint size, uint encoding);
 
     [LibraryImport(CoreFoundation)]
-    private static partial void CFRelease(nint obj);
+    private static partial nint CFStringCreateWithCString(nint allocator, byte* text, uint encoding);
+
+    [LibraryImport(CoreFoundation)]
+    public static partial void CFRelease(nint obj);
 }
