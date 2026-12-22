@@ -94,7 +94,7 @@ While the configured device is missing, **AudioState.Waiting** is true and the e
 
 # Settings Panel
 
-**AudioIOSharp.UILayout** is an audio settings panel for [UILayout](https://github.com/mikeoliphant/UILayout) applications (MonoGame): driver, device and its control panel, input and output channels, MIDI inputs, sample rate and buffer size, and a test (a tone, or the inputs looped back) with level meters.
+**AudioIOSharp.UILayout** is an audio settings panel for [UILayout](https://github.com/mikeoliphant/UILayout) applications (OpenGL): driver, device and its control panel, input and output channels, MIDI inputs, sample rate and buffer size, and a test (a tone, or the inputs looped back) with level meters.
 
 ```bash
 dotnet add package AudioIOSharp.UILayout
