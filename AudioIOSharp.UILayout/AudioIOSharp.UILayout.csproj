@@ -16,7 +16,7 @@
   </PropertyGroup>
 
   <PropertyGroup>
-    <UILayoutVersion>0.2.0-preview.1</UILayoutVersion>
+    <UILayoutVersion>0.2.0-preview.3</UILayoutVersion>
     <UILayoutFromSource>false</UILayoutFromSource>
     <UILayoutFromSource Condition="'$(UILayoutDir)' != ''">true</UILayoutFromSource>
   </PropertyGroup>
@@ -24,7 +24,7 @@
   <!-- The NuGet package, released with AudioIOSharp's: the same version (release.yml checks). -->
   <PropertyGroup>
     <PackageId>AudioIOSharp.UILayout</PackageId>
-    <Version>0.3.1-preview.1</Version>
+    <Version>0.3.1-preview.2</Version>
     <Authors>Mike Oliphant</Authors>
     <Copyright>Copyright © 2026 Mike Oliphant</Copyright>
     <Description>An audio settings panel for AudioIOSharp in UILayout (OpenGL) applications: devices, channels, MIDI inputs, rate, buffer size and a test.</Description>
